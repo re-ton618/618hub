@@ -1,0 +1,17 @@
+{
+  "name": "618hub",
+  "id": "com.hub618.app",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": "icon.png",
+  "appearance": "dark",
+  "theme": "theme.json",
+  "window": {
+    "title": "618",
+    "defaultSize": { "width": 1100, "height": 720 },
+    "minSize": { "width": 320, "height": 420 }
+  },
+  "capabilities": {
+    "openUrl": { "schemes": ["https"] }
+  }
+}
