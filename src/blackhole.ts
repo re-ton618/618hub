@@ -23,7 +23,9 @@ export const OPEN = 2;
  * and stands in the field's disk facing the camera: a ray of the field
  * that meets it goes on as a ray of that hole, and only what that lets
  * through as the field's again. So an app behind the hole is seen as the
- * disk behind it is: drawn out over the hole, and again under it.
+ * disk behind it is: drawn out over the hole, and again under it. The field's
+ * ray goes on bent by the app's hole too, so what is behind an app (the
+ * disk, the hole) shows close over its shadow and under it in turn.
  */
 export const BLACK_HOLE = /* wgsl */ `
 struct Uniforms {
@@ -79,6 +81,20 @@ const APP_GLOW = 1.6;
 const APP_LIFT = 0.8;
 const APP_REACH = 6.4;
 const APP_CLEAR = 0.55;
+// An app's hole bends the light passing right by its shadow toward itself,
+// by this many radians at the shadow's edge, a share 1/e of that this many
+// of its Schwarzschild radii farther out (over the hole, under it, beside
+// it), and none past a few of those. What is behind it, turned over so, is
+// carried by its disk's own light bent over the shadow and under it (this
+// share of it, fading this many radii out from the shadow); everywhere
+// else around the shadow it is only nudged (this share of the bend).
+const APP_LENS = 0.5;
+const APP_NUDGE = 0.2;
+const APP_MIRROR = 0.7;
+const APP_MIRROR_FADE = 0.9;
+const APP_LENS_OVER = 0.7;
+const APP_LENS_UNDER = 0.45;
+const APP_LENS_SIDE = 0.2;
 // One dot in this many is a star.
 const STARS = 0.004;
 
@@ -181,7 +197,7 @@ fn clears(s: vec2f, tilt: f32, out: f32, bent: f32) -> bool {
 // disk, so a ray bent around the hole meets one behind it over the hole,
 // and another under it. A hole has taken the gas next to it: what the ray
 // crossed last before it, and what it crosses next.
-fn ray(s: vec2f, tilt: f32, out: f32, field: bool) -> Seen {
+fn ray(s: vec2f, tilt: f32, out: f32, field: bool, lens: f32) -> Seen {
   var seen = nothing();
   let b2 = dot(s, s);
   if (b2 >= BOUND * BOUND) {
@@ -193,15 +209,15 @@ fn ray(s: vec2f, tilt: f32, out: f32, field: bool) -> Seen {
   let up = vec3f(0.0, ce, se);
   var pos = vec3f(s.x, 0.0, 0.0) + up * s.y - forward * sqrt(BOUND * BOUND - b2);
   var vel = forward;
-  let h = cross(pos, vel);
-  let h2 = dot(h, h);
+  var h2 = dot(cross(pos, vel), cross(pos, vel));
   var light = 0.0;
   var through = 1.0;
   var sky = 1.0;
-  // What was gathered before the last crossing of the disk, and how much
-  // of the next one a hole has taken.
+  // What was gathered before the last crossing of the disk, and the app's
+  // hole the ray met: its spot in the disk, and its Schwarzschild radii a
+  // unit (none: 0).
   var prior = vec2f(0.0, 1.0);
-  var taken = 0.0;
+  var gap = vec3f(0.0);
   for (var i = 0; i < STEPS; i++) {
     let r2 = dot(pos, pos);
     if (r2 < 1.0) {
@@ -229,7 +245,8 @@ fn ray(s: vec2f, tilt: f32, out: f32, field: bool) -> Seen {
         let off = (vec2f(here.x, dot(here, up)) - vec2f(spot.x, spot.y * se)) * (uniforms.unit * SHADOW / app.z);
         let far = length(off);
         if (far < APP_REACH) {
-          taken = 1.0 - smoothstep(APP_CLEAR * APP_REACH, APP_REACH, far);
+          let taken = 1.0 - smoothstep(APP_CLEAR * APP_REACH, APP_REACH, far);
+          gap = vec3f(spot, uniforms.unit * SHADOW / app.z);
           seen.hole = app;
           seen.at = off;
           // Each app's disk leans its own way.
@@ -237,13 +254,29 @@ fn ray(s: vec2f, tilt: f32, out: f32, field: bool) -> Seen {
           seen.front = mix(vec2f(light, through), prior, taken);
           light = 0.0;
           through = 1.0;
+          // It goes on bent toward the hole's centre, and around the hole
+          // as before: past the gas next to the hole, onto what is behind
+          // it. The band it is bent in follows the hole's disk: widest over
+          // the hole, then under it, thin beside it.
+          let q = unwound(off, seen.roll);
+          let rise = smoothstep(0.2, 0.9, abs(q.y) / max(far, 1e-4));
+          let band = mix(APP_LENS_SIDE, select(APP_LENS_UNDER, APP_LENS_OVER, q.y > 0.0), rise);
+          let edge = max(far - SHADOW, 0.0);
+          let bend = lens * APP_LENS * exp(-edge / band) * (1.0 - smoothstep(2.0 * band, 4.0 * band, edge));
+          let toward = -(off.x * vec3f(1.0, 0.0, 0.0) + off.y * up) / max(far, 1e-4);
+          let speed = length(vel);
+          vel = normalize(vel + toward * (tan(bend) * speed)) * speed;
+          h2 = dot(cross(next, vel), cross(next, vel));
           break;
         }
       }
     }
     if (pos.y * next.y < 0.0) {
-      let lit = disk(mix(pos, next, pos.y / (pos.y - next.y)), vel, out) * (1.0 - taken);
-      taken = 0.0;
+      let hit = mix(pos, next, pos.y / (pos.y - next.y));
+      var lit = disk(hit, vel, out);
+      if (gap.z > 0.0) {
+        lit *= smoothstep(APP_CLEAR * APP_REACH, APP_REACH, distance(hit.xz, gap.xy) * gap.z);
+      }
       prior = vec2f(light, through);
       light += through * lit.x;
       through *= 1.0 - lit.y;
@@ -279,7 +312,7 @@ fn shade(uv: vec2f) -> vec4f {
   }
   var got = nothing();
   if (near || !clears(s, uniforms.tilt, R_OUT, BENT)) {
-    got = ray(s, uniforms.tilt, R_OUT, true);
+    got = ray(s, uniforms.tilt, R_OUT, true, APP_NUDGE);
   }
   // Through an app's hole, the ray is first one of that hole's.
   var light = got.light;
@@ -289,10 +322,22 @@ fn shade(uv: vec2f) -> vec4f {
     let p = unwound(got.at, got.roll);
     var hole = nothing();
     if (!clears(p, APP_TILT, APP_OUT, APP_BENT)) {
-      hole = ray(p, APP_TILT, APP_OUT, false);
+      hole = ray(p, APP_TILT, APP_OUT, false, 0.0);
+    }
+    // Where the hole's disk is bent over its shadow and under it, that light
+    // carries what is behind the hole too, turned over by the hole's full
+    // bend.
+    let edge = length(p) - SHADOW;
+    let arc = smoothstep(0.03, 0.25, hole.light) * smoothstep(0.0, 0.15, edge) * exp(-max(edge, 0.0) / APP_MIRROR_FADE);
+    var mirrored = 0.0;
+    if (arc > 0.01) {
+      let turned = ray(s, uniforms.tilt, R_OUT, true, 1.0);
+      if (turned.hole.z > 0.0) {
+        mirrored = turned.light;
+      }
     }
     own = got.front.y * hole.light * APP_GLOW * (1.0 + APP_LIFT * min(got.hole.w, 1.0));
-    light = got.front.x + own + got.front.y * hole.clear * got.light;
+    light = got.front.x + own + got.front.y * (hole.clear * got.light + arc * APP_MIRROR * mirrored);
     clear = got.front.y * hole.clear * got.clear;
   }
   let sieve = bayer4(dot_id);

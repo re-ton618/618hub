@@ -4,7 +4,7 @@ import { Head } from "nsh/web";
 import { APPS, GITHUB, type HubApp } from "./apps";
 import { APP_SLOTS, BLACK_HOLE, HOVERED, OPEN, REST } from "./blackhole";
 import { type AppHole, layout, orbit, turned } from "./scene";
-import { Badge, BarLink, PanelAction, PanelTitle, Strip, Tag, Wordmark } from "./ui";
+import { Badge, BarIcon, PanelAction, PanelTitle, Strip, Tag, Wordmark } from "./ui";
 
 /** A dot of the field and the line after it, in points. */
 const DOT = 4;
@@ -29,11 +29,11 @@ const hovered = signal<string | null>(null);
 export function Hub() {
   return (
     <View class="flex-1 gap-2 bg-background pt-[calc(env(safe-area-inset-top)+8px)] pr-[calc(env(safe-area-inset-right)+8px)] pb-[calc(env(safe-area-inset-bottom)+8px)] pl-[calc(env(safe-area-inset-left)+8px)] text-[11px] text-foreground">
-      <Head title="618" description="The 618 apps, in orbit around TON 618." />
+      <Head title="The 618App" description="The 618 apps, in orbit around TON 618." />
       <View class="h-10 shrink-0 flex-row border border-border bg-card">
-        <Wordmark class="border-r border-border">618</Wordmark>
+        <Wordmark class="border-r border-border">The 618App</Wordmark>
         <View class="min-w-0 flex-1" />
-        <BarLink label="GitHub" href={GITHUB} testID="github" class="border-l border-border" />
+        <BarIcon mark="github" label="GitHub" href={GITHUB} testID="github" class="border-l border-border" />
       </View>
       <View class="min-h-0 flex-1 border border-border">
         <Field />
