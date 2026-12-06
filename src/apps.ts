@@ -1,3 +1,8 @@
+/** Where an app can run, by what its panel's title bar shows for each, in
+ * the order it shows them. */
+export const PLATFORMS = { web: "Web", desktop: "Desktop", mobile: "Mobile" } as const;
+export type Platform = keyof typeof PLATFORMS;
+
 /** One app in the hub: a mini black hole in orbit, and what its panel says. */
 export interface HubApp {
   /** Names the app in test ids and state; never shown. */
@@ -5,8 +10,8 @@ export interface HubApp {
   name: string;
   /** What the app does, in one sentence. */
   summary: string;
-  /** Where it runs, shown as tags. */
-  platforms: string[];
+  /** Where it runs, shown as marks in its panel's title bar. */
+  platforms: Platform[];
   /** The app itself: its site, or its releases page. */
   app?: string;
   /** Its source. */
@@ -23,7 +28,7 @@ export const APPS: HubApp[] = [
             slug: "player",
             name: "618 Player",
             summary: "A fast and efficient music player for desktop and mobile.",
-            platforms: ["Desktop", "Mobile"],
+            platforms: ["desktop", "mobile"],
             app: "https://github.com/re-ton618/618player/releases/latest",
             github: "https://github.com/re-ton618/618player",
           },
@@ -31,7 +36,7 @@ export const APPS: HubApp[] = [
             slug: "lock",
             name: "618 Lock",
             summary: "Player insights and hero analytics for Valve's Deadlock.",
-            platforms: ["Web"],
+            platforms: ["web"],
             app: "https://deadlock-buddy.vercel.app",
             github: "https://github.com/re-ton618/618lock",
           },
@@ -39,7 +44,7 @@ export const APPS: HubApp[] = [
             slug: "arena",
             name: "618 Arena",
             summary: "Live match lookup and player ratings for League of Legends' Arena mode.",
-    platforms: ["Web"],
+    platforms: ["web"],
     app: "https://618arena.lol",
     github: "https://github.com/re-ton618/618arena",
           },
@@ -47,8 +52,15 @@ export const APPS: HubApp[] = [
             slug: "lattice",
             name: "Lattice",
             summary: "A native, GPU-drawn trading terminal for desktop and the web.",
-            platforms: ["Desktop", "Web"],
+            platforms: ["desktop", "web"],
             app: "https://latticeterminal.com",
             github: "https://github.com/LatticeTrading/Lattice",
+          },
+            {
+            slug: "git",
+            name: "618 Git",
+            summary: "The fastest and cutest Git client, because GitHub Desktop sucks.",
+            platforms: ["desktop"],
+            github: "https://github.com/re-ton618/618git",
           },
         ];

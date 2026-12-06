@@ -27,6 +27,26 @@ test("Escape closes an app's panel, and another app's hole opens its own", async
   expect(app.texts()).not.toContain("Player insights and hero analytics for Valve's Deadlock.");
 });
 
+test("the settings step through the themes, wrapping around at either end", async () => {
+  const app = await open("./App.tsx");
+  await app.waitFor("618 Player");
+  expect(app.texts()).not.toContain("Graphite");
+
+  await app.press("Settings");
+  await app.waitFor("Graphite");
+
+  await app.press("Next theme");
+  await app.waitFor("Dark Modern");
+  expect(app.texts()).not.toContain("Graphite");
+
+  await app.press("Previous theme");
+  await app.press("Previous theme");
+  await app.waitFor("Mint");
+
+  await app.press("Close");
+  expect(app.texts()).not.toContain("Mint");
+});
+
 test("every app of the hub is on the disk", async () => {
   const app = await open("./App.tsx");
   await app.waitFor("618 Lock");

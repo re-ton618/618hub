@@ -5,5 +5,7 @@ import "./assets/fonts/ibm-plex-mono/IBMPlexMono-Regular.woff2";
 import "./assets/fonts/ibm-plex-mono/IBMPlexMono-SemiBold.woff2";
 import "./assets/fonts/ibm-plex-mono/IBMPlexMono-Bold.woff2";
 import { Hub } from "./src/Hub";
+import { restoreTheme } from "./src/themes";
 
+void restoreTheme();
 mount(Hub);

@@ -2,8 +2,8 @@
 // and meet edge to edge, square and flat, drawn only in the theme's roles.
 // Lines are the blocks' own edges, given by whoever owns the seam.
 
-import { Image, signal, Text, token, View } from "nsh";
-import { Button, Link } from "nsh/base";
+import { Image, type JSX, signal, Text, token, View } from "nsh";
+import { Button, Link, Select, type SelectItem } from "nsh/base";
 
 /** What every pressable cell does: it fills on hover and press (the fills
  * are its surface's, so the caller names them), and shows the keyboard's
@@ -20,6 +20,11 @@ const PANEL_CELL = `${CELL} h-full hover:bg-card active:bg-border`;
 /** The line glyphs: a 24 by 24 grid, square ends, one stroke. */
 const GLYPHS = {
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.75 5.5 3.75 9S14.5 18.5 12 21M12 3C9.5 5.5 8.25 8.5 8.25 12S9.5 18.5 12 21"/>',
+  desktop: '<path d="M3 4h18v12H3zM8 20h8M12 16v4"/>',
+  mobile: '<path d="M7 2h10v20H7zM11 18h2"/>',
+  settings:
+    '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
 } as const;
 
 /** The marks of the places we link to: a 24 by 24 grid, filled. */
@@ -96,9 +101,24 @@ export function Strip(props: { children: string; class?: string }) {
   );
 }
 
-/** A tag: 9pt, semibold, uppercase, letter-spaced. */
-export function Tag(props: { children: string }) {
-  return <Text class="text-[9px] font-semibold tracking-[0.8px] text-muted-foreground uppercase">{props.children}</Text>;
+/** A square icon cell of a bar that opens a panel (a popover's trigger):
+ * its glyph, 16pt, muted until hovered or while the panel is `open`. The
+ * caller gives it its edge. */
+export function BarToggle(props: { glyph: keyof typeof GLYPHS; label: string; open: boolean; testID: string; class?: string }) {
+  const over = signal(false);
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.label}
+      accessibilityState={{ expanded: props.open, hasPopup: true }}
+      testID={props.testID}
+      onMouseEnter={() => over.set(true)}
+      onMouseLeave={() => over.set(false)}
+      class={`${BAR_CELL} w-10 ${props.open ? "bg-background" : ""} ${props.class ?? ""}`}
+    >
+      <Icon name={props.glyph} size={16} tint={over() || props.open ? "foreground" : "muted-foreground"} />
+    </View>
+  );
 }
 
 /** A badge over drawn content, the one thing that floats: a small bordered
@@ -121,8 +141,13 @@ export function Badge(props: { label: string; lit: boolean }) {
 }
 
 /** A panel's title bar: 40 tall on `background` with the line under it,
- * the title, then its close cell with a left edge. */
-export function PanelTitle(props: { title: string; onClose: () => void }) {
+ * the title, then a square cell for each of its `marks`, then its close
+ * cell, each with a left edge. */
+export function PanelTitle(props: {
+  title: string;
+  marks?: { glyph: keyof typeof GLYPHS; label: string; testID?: string }[];
+  onClose: () => void;
+}) {
   const over = signal(false);
   return (
     <View class="h-10 shrink-0 flex-row border-b border-border bg-background">
@@ -131,6 +156,18 @@ export function PanelTitle(props: { title: string; onClose: () => void }) {
           {props.title}
         </Text>
       </View>
+      <Each of={props.marks ?? []} key={(mark) => mark.glyph}>
+        {(mark) => (
+          <View
+            role="image"
+            accessibilityLabel={mark().label}
+            testID={mark().testID}
+            class="h-full w-10 shrink-0 items-center justify-center border-l border-border"
+          >
+            <Icon name={mark().glyph} size={14} tint="muted-foreground" />
+          </View>
+        )}
+      </Each>
       <Button
         onPress={props.onClose}
         accessibilityLabel="Close"
@@ -153,5 +190,68 @@ export function PanelAction(props: { label: string; href: string; testID: string
     <Link href={props.href} testID={props.testID} class={`${PANEL_CELL} min-w-0 flex-1 px-2.5 ${props.class ?? ""}`}>
       <Text class={`line-clamp-1 text-[11px] ${props.main ? "text-primary" : "text-foreground"}`}>{props.label}</Text>
     </Link>
+  );
+}
+
+/** A settings row: its name in a fixed 78pt column, muted, then the cells
+ * it holds, each with its left edge, filling the rest. */
+export function LabelRow(props: { label: string; children: JSX.Element }) {
+  return (
+    <View class="h-9 w-full flex-row items-center">
+      <View class="w-[78px] shrink-0 px-2.5">
+        <Text class="line-clamp-1 text-[11px] text-muted-foreground">{props.label}</Text>
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+/** A square text cell of a settings row that does something: its glyph in
+ * the text color, with its left edge. */
+export function StepCell(props: { glyph: string; label: string; testID: string; onPress: () => void }) {
+  return (
+    <Button
+      onPress={props.onPress}
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      class={`${PANEL_CELL} w-9 shrink-0 border-l border-border`}
+    >
+      <Text class="text-[11px] text-foreground">{props.glyph}</Text>
+    </Button>
+  );
+}
+
+/** A dropdown filling the rest of a settings row: it shows the chosen
+ * item's title and a `▾`, lists `items` with the chosen one in the accent,
+ * and calls `onChange` with a picked value. */
+export function Dropdown(props: {
+  items: SelectItem[];
+  value: string;
+  label: string;
+  testID: string;
+  onChange: (value: string) => void;
+}) {
+  const shown = () => props.items.find((item) => item.value === props.value)?.title ?? "";
+  return (
+    <Select
+      items={props.items}
+      value={props.value}
+      onChange={(e) => {
+        if (e.value !== null) props.onChange(e.value);
+      }}
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      offset={1}
+      margin={8}
+      class="h-full min-w-0 flex-1 border-l border-border"
+      popupClass="max-h-[320px] border border-border bg-popover py-1"
+      itemClass="h-[30px] flex-row items-center px-2.5 text-[11px] text-foreground focus:bg-card selected:text-primary"
+      trigger={
+        <View class={`${CELL} size-full justify-start gap-1.5 px-2.5 hover:bg-card active:bg-border`}>
+          <Text class="line-clamp-1 min-w-0 flex-1 text-[11px] text-foreground">{shown()}</Text>
+          <Text class="text-[11px] text-text-faint">▾</Text>
+        </View>
+      }
+    />
   );
 }

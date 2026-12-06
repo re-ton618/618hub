@@ -7,6 +7,9 @@ export const REST = 0;
 export const HOVERED = 1;
 export const OPEN = 2;
 
+/** The most stripes a theme's `flag` has (`flag` in the shader's uniforms). */
+export const FLAG_STRIPES = 7;
+
 /**
  * The field: a black hole and its disk, seen from far away and a little
  * above the disk, with a small black hole per app, drawn as a grid of dots
@@ -40,6 +43,9 @@ struct Uniforms {
   spots: array<vec4f, 8>,
   // The ink of an open app's light.
   accent: vec4f,
+  // The colors the disk's light takes from its inner edge out, as a flag's
+  // stripes from the top down: the first stripes of as many.
+  flag: array<vec4f, 7>,
   // The hole's centre in the box, in points.
   center: vec2f,
   // Points per Schwarzschild radius.
@@ -48,6 +54,8 @@ struct Uniforms {
   tilt: f32,
   // A dot and the line after it, in points.
   cell: f32,
+  // How many of flag are drawn (none: the inks only).
+  stripes: f32,
 }
 
 // The disk, from its inner edge to where its light ends, and the share of
@@ -55,6 +63,15 @@ struct Uniforms {
 const R_IN = 2.2;
 const R_OUT = 11.0;
 const R_THIN = 0.59;
+// A flag's last stripe ends this share of the way to where the light ends,
+// about where the disk is last seen.
+const FLAG_REACH = 0.75;
+// How far either side of the line between two stripes they blend, in
+// shares of a stripe (0.5: all the way to the middles).
+const FLAG_BLEND = 0.35;
+// How much brighter the side turning toward the camera is with a flag: the
+// power of the Doppler factor (2 without one).
+const FLAG_BEAM = 1.0;
 // Rays start on a sphere of this radius, and are done once they leave it.
 const BOUND = 12.0;
 // No ray passing farther from the hole than this is bent onto the disk.
@@ -137,11 +154,12 @@ fn gas(q: vec2f) -> f32 {
 }
 
 // A disk that ends at out where a ray going along dir crosses it at hit:
-// its light, and how much of what is behind it it hides.
-fn disk(hit: vec3f, dir: vec3f, out: f32) -> vec2f {
+// its light, how much of what is behind it it hides, and how far out it is
+// (0 at its inner edge, 1 where a flag ends).
+fn disk(hit: vec3f, dir: vec3f, out: f32) -> vec3f {
   let r = length(hit.xz);
   if (r <= R_IN || r >= out) {
-    return vec2f(0.0);
+    return vec3f(0.0);
   }
   let body = smoothstep(R_IN, R_IN + 0.6, r) * (1.0 - smoothstep(out * R_THIN, out, r));
   let heat = pow(R_IN / r, 1.5);
@@ -159,8 +177,15 @@ fn disk(hit: vec3f, dir: vec3f, out: f32) -> vec2f {
   // The side turning toward the camera is the brighter one.
   let speed = sqrt(0.5 / r);
   let toward = dot(vec3f(-hit.z, 0.0, hit.x) / r, -normalize(dir));
-  let beam = pow(1.0 / (1.0 - speed * toward), 2.0);
-  return vec2f(heat * body * (0.25 + grain) * rings * beam, body * 0.92);
+  // With a flag, only some of that, so its stripes show all the way round.
+  let beam = pow(1.0 / (1.0 - speed * toward), select(2.0, FLAG_BEAM, uniforms.stripes > 0.5));
+  let share = clamp((r - R_IN) / (out * FLAG_REACH - R_IN), 0.0, 1.0);
+  return vec3f(heat * body * (0.25 + grain) * rings * beam, body * 0.92, share);
+}
+
+// Of two pieces of light (how far out on its disk, how bright), the brighter.
+fn brighter(a: vec2f, b: vec2f) -> vec2f {
+  return select(a, b, b.y > a.y);
 }
 
 // What a ray gathered.
@@ -168,6 +193,8 @@ struct Seen {
   // Its light, and how much of the sky behind it shows.
   light: f32,
   clear: f32,
+  // How far out on its disk its brightest light came from, and how bright.
+  tint: vec2f,
   // The app's hole it went through first (its item of apps; none: a radius
   // of 0), where, in that hole's own Schwarzschild radii from its centre (x
   // right, y up), and how that hole's disk leans. Then front is the light
@@ -177,10 +204,11 @@ struct Seen {
   at: vec2f,
   roll: f32,
   front: vec2f,
+  front_tint: vec2f,
 }
 
 fn nothing() -> Seen {
-  return Seen(0.0, 1.0, vec4f(0.0), vec2f(0.0), 0.0, vec2f(0.0, 1.0));
+  return Seen(0.0, 1.0, vec2f(0.0), vec4f(0.0), vec2f(0.0), 0.0, vec2f(0.0, 1.0), vec2f(0.0));
 }
 
 // Whether the ray of the dot at s passes clear of a disk that ends at out,
@@ -211,12 +239,14 @@ fn ray(s: vec2f, tilt: f32, out: f32, field: bool, lens: f32) -> Seen {
   var vel = forward;
   var h2 = dot(cross(pos, vel), cross(pos, vel));
   var light = 0.0;
+  var tint = vec2f(0.0);
   var through = 1.0;
   var sky = 1.0;
   // What was gathered before the last crossing of the disk, and the app's
   // hole the ray met: its spot in the disk, and its Schwarzschild radii a
   // unit (none: 0).
   var prior = vec2f(0.0, 1.0);
+  var prior_tint = vec2f(0.0);
   var gap = vec3f(0.0);
   for (var i = 0; i < STEPS; i++) {
     let r2 = dot(pos, pos);
@@ -252,7 +282,9 @@ fn ray(s: vec2f, tilt: f32, out: f32, field: bool, lens: f32) -> Seen {
           // Each app's disk leans its own way.
           seen.roll = select(-1.0, 1.0, j % 2 == 0) * (0.2 + 0.12 * fract(f32(j) * 0.618));
           seen.front = mix(vec2f(light, through), prior, taken);
+          seen.front_tint = select(tint, prior_tint, taken > 0.5);
           light = 0.0;
+          tint = vec2f(0.0);
           through = 1.0;
           // It goes on bent toward the hole's centre, and around the hole
           // as before: past the gas next to the hole, onto what is behind
@@ -275,15 +307,18 @@ fn ray(s: vec2f, tilt: f32, out: f32, field: bool, lens: f32) -> Seen {
       let hit = mix(pos, next, pos.y / (pos.y - next.y));
       var lit = disk(hit, vel, out);
       if (gap.z > 0.0) {
-        lit *= smoothstep(APP_CLEAR * APP_REACH, APP_REACH, distance(hit.xz, gap.xy) * gap.z);
+        lit = vec3f(lit.xy * smoothstep(APP_CLEAR * APP_REACH, APP_REACH, distance(hit.xz, gap.xy) * gap.z), lit.z);
       }
       prior = vec2f(light, through);
+      prior_tint = tint;
       light += through * lit.x;
+      tint = brighter(tint, vec2f(lit.z, through * lit.x));
       through *= 1.0 - lit.y;
     }
     pos = next;
   }
   seen.light = light;
+  seen.tint = tint;
   seen.clear = sky * through;
   return seen;
 }
@@ -316,6 +351,7 @@ fn shade(uv: vec2f) -> vec4f {
   }
   // Through an app's hole, the ray is first one of that hole's.
   var light = got.light;
+  var tint = got.tint;
   var clear = got.clear;
   var own = 0.0;
   if (got.hole.z > 0.0) {
@@ -330,14 +366,19 @@ fn shade(uv: vec2f) -> vec4f {
     let edge = length(p) - SHADOW;
     let arc = smoothstep(0.03, 0.25, hole.light) * smoothstep(0.0, 0.15, edge) * exp(-max(edge, 0.0) / APP_MIRROR_FADE);
     var mirrored = 0.0;
+    var mirrored_tint = vec2f(0.0);
     if (arc > 0.01) {
       let turned = ray(s, uniforms.tilt, R_OUT, true, 1.0);
       if (turned.hole.z > 0.0) {
         mirrored = turned.light;
+        mirrored_tint = turned.tint;
       }
     }
-    own = got.front.y * hole.light * APP_GLOW * (1.0 + APP_LIFT * min(got.hole.w, 1.0));
+    let glow = got.front.y * APP_GLOW * (1.0 + APP_LIFT * min(got.hole.w, 1.0));
+    own = hole.light * glow;
     light = got.front.x + own + got.front.y * (hole.clear * got.light + arc * APP_MIRROR * mirrored);
+    tint = brighter(brighter(got.front_tint, hole.tint * vec2f(1.0, glow)),
+                    brighter(got.tint * vec2f(1.0, got.front.y * hole.clear), mirrored_tint * vec2f(1.0, got.front.y * arc * APP_MIRROR)));
     clear = got.front.y * hole.clear * got.clear;
   }
   let sieve = bayer4(dot_id);
@@ -349,6 +390,18 @@ fn shade(uv: vec2f) -> vec4f {
   // The brightest of an open app's light is the accent's.
   if (got.hole.w > 1.5 && level >= 4 && own > light - own) {
     return uniforms.accent;
+  }
+  // With a flag, the disk is its stripes in rings: the top one at its inner
+  // edge, the bottom one where it is last seen, each fading into the next,
+  // as bright as its light.
+  if (uniforms.stripes > 0.5 && level >= 1) {
+    let count = i32(round(uniforms.stripes));
+    let along = clamp(tint.x * f32(count) - 0.5, 0.0, f32(count - 1));
+    let stripe = i32(floor(along));
+    let next = min(stripe + 1, count - 1);
+    let fade = smoothstep(0.5 - FLAG_BLEND, 0.5 + FLAG_BLEND, fract(along));
+    let color = mix(uniforms.flag[stripe], uniforms.flag[next], fade);
+    return mix(paper, color, 0.3 + 0.7 * f32(min(level, 4)) / 4.0);
   }
   if (level <= 0 && clear > 0.5) {
     let star = hash(dot_id + vec2f(3.0, 11.0));

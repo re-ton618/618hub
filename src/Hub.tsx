@@ -1,10 +1,11 @@
-import { computed, reduceMotion, Shader, shadersAvailable, signal, type Size, token, View, effect } from "nsh";
+import { computed, effect, reduceMotion, Shader, shadersAvailable, signal, type Size, token, View } from "nsh";
 import { Popover } from "nsh/base";
 import { Head } from "nsh/web";
-import { APPS, GITHUB, type HubApp } from "./apps";
-import { APP_SLOTS, BLACK_HOLE, HOVERED, OPEN, REST } from "./blackhole";
+import { APPS, GITHUB, type HubApp, type Platform, PLATFORMS } from "./apps";
+import { APP_SLOTS, BLACK_HOLE, FLAG_STRIPES, HOVERED, OPEN, REST } from "./blackhole";
 import { type AppHole, layout, orbit, turned } from "./scene";
-import { Badge, BarIcon, PanelAction, PanelTitle, Strip, Tag, Wordmark } from "./ui";
+import { activeTheme, chooseTheme, stepTheme, THEMES, themeOf } from "./themes";
+import { Badge, BarIcon, BarToggle, Dropdown, LabelRow, PanelAction, PanelTitle, StepCell, Strip, Wordmark } from "./ui";
 
 /** A dot of the field and the line after it, in points. */
 const DOT = 4;
@@ -33,6 +34,7 @@ export function Hub() {
       <View class="h-10 shrink-0 flex-row border border-border bg-card">
         <Wordmark class="border-r border-border">The 618App</Wordmark>
         <View class="min-w-0 flex-1" />
+        <Settings />
         <BarIcon mark="github" label="GitHub" href={GITHUB} testID="github" class="border-l border-border" />
       </View>
       <View class="min-h-0 flex-1 border border-border">
@@ -65,6 +67,7 @@ function Field() {
     });
     return () => cancelAnimationFrame(frame);
   });
+  const flag = computed(() => themeOf(activeTheme())?.flag ?? []);
   const lit = (app: HubApp) => (opened() === app.slug ? OPEN : hovered() === app.slug ? HOVERED : REST);
   return (
     <Shader
@@ -73,6 +76,8 @@ function Field() {
       uniforms={{
         ink: [token("background"), token("border"), token("text-faint"), token("muted-foreground"), token("foreground")],
         accent: token("primary"),
+        flag: Array.from({ length: FLAG_STRIPES }, (_, index) => flag()[index] ?? "#000000"),
+        stripes: Math.min(flag().length, FLAG_STRIPES),
         apps: APPS.slice(0, APP_SLOTS).map((app, index) => {
           const hole = holes()[index];
           return [hole.x, hole.y, hole.radius, lit(app)];
@@ -140,16 +145,16 @@ function Hole(props: { app: HubApp; at: AppHole }) {
   );
 }
 
-/** What an app is and where it goes: its name, what it does, where it
- * runs, then its links as the equal halves of the last row. */
+/** What an app is and where it goes: its name and where it runs, what it
+ * does, then its links as the equal halves of the last row. */
 function AppPanel(props: { app: HubApp; onClose: () => void }) {
+  const marks = (Object.keys(PLATFORMS) as Platform[])
+    .filter((platform) => props.app.platforms.includes(platform))
+    .map((platform) => ({ glyph: platform, label: `Runs on ${PLATFORMS[platform]}`, testID: `${platform}-${props.app.slug}` }));
   return (
     <View testID={`panel-${props.app.slug}`}>
-      <PanelTitle title={props.app.name} onClose={props.onClose} />
+      <PanelTitle title={props.app.name} marks={marks} onClose={props.onClose} />
       <Strip>{props.app.summary}</Strip>
-      <View class="h-7 shrink-0 flex-row items-center gap-2 border-t border-border px-2.5">
-        <Each of={props.app.platforms}>{(platform) => <Tag>{platform()}</Tag>}</Each>
-      </View>
       <View class="h-[37px] shrink-0 flex-row border-t border-border">
         <If when={props.app.app}>
           {(href) => <PanelAction main label="Visit app" href={href()} testID={`visit-${props.app.slug}`} />}
@@ -166,5 +171,36 @@ function AppPanel(props: { app: HubApp; onClose: () => void }) {
         </If>
       </View>
     </View>
+  );
+}
+
+/** The top bar's settings: a cell that opens the hub's preferences, which
+ * so far is the theme: the previous theme, a dropdown of every theme
+ * showing the current one, and the next theme. The steps wrap around at
+ * either end of the list, and each change draws the hub in it at once. */
+function Settings() {
+  const open = signal(false);
+  const items = THEMES.map((theme) => ({ value: theme.id, title: theme.name }));
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(e) => open.set(e.open)}
+      placement="bottom"
+      align="end"
+      offset={1}
+      margin={8}
+      class="h-full border-l border-border"
+      popupClass="w-[300px] border border-border bg-popover"
+      trigger={<BarToggle glyph="settings" label="Settings" open={open()} testID="settings" />}
+    >
+      <View testID="panel-settings">
+        <PanelTitle title="Settings" onClose={() => open.set(false)} />
+        <LabelRow label="Theme">
+          <StepCell glyph="‹" label="Previous theme" testID="theme-previous" onPress={() => stepTheme(-1)} />
+          <Dropdown items={items} value={activeTheme()} label="Theme" testID="theme" onChange={chooseTheme} />
+          <StepCell glyph="›" label="Next theme" testID="theme-next" onPress={() => stepTheme(1)} />
+        </LabelRow>
+      </View>
+    </Popover>
   );
 }
