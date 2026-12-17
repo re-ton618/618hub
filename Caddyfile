@@ -10,6 +10,13 @@
 	@page path / /index.html /manifest.webmanifest
 	header @page Cache-Control "no-cache"
 
+	# An app's page (/618player) is the same index.html, which shows the page
+	# its address names: no file has that path, and none has a path without
+	# a dot.
+	@route not path *.*
+	header @route Cache-Control "no-cache"
+	try_files {path} /index.html
+
 	file_server {
 		precompressed br gzip
 	}

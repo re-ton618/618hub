@@ -1,20 +1,22 @@
-import { computed, effect, reduceMotion, Shader, shadersAvailable, signal, type Size, token, View } from "nsh";
+import { computed, effect, reduceMotion, Shader, shadersAvailable, signal, type Size, token, View, windowSize } from "nsh";
 import { Popover } from "nsh/base";
 import { Head } from "nsh/web";
 import { APPS, GITHUB, type HubApp, type Platform, PLATFORMS } from "./apps";
 import { APP_SLOTS, BLACK_HOLE, FLAG_STRIPES, HOVERED, OPEN, REST } from "./blackhole";
-import { type AppHole, layout, orbit, turned } from "./scene";
+import { type AppStar, layout, orbit, turned } from "./scene";
 import { activeTheme, chooseTheme, stepTheme, THEMES, themeOf } from "./themes";
-import { Badge, BarIcon, BarToggle, Dropdown, LabelRow, PanelAction, PanelTitle, StepCell, Strip, Wordmark } from "./ui";
+import { Badge, BarBack, BarIcon, BarSearch, BarToggle, Dropdown, LabelRow, PanelAction, PanelTitle, StepCell, Strip, Wordmark } from "./ui";
+import { AppPage, PagedApp } from "./AppPage";
+import { go, route } from "./route";
 
 /** A dot of the field and the line after it, in points. */
 const DOT = 4;
-/** The least an app's press target measures, however small its hole. */
+/** The least an app's press target measures, however small its star. */
 const TARGET = 40;
 /** The widest an app's badge gets: the slot its target and badge share. */
 const SLOT = 128;
-/** The light bent under an app's hole reaches this far under its centre,
- * in the hole's radii, and its badge hangs this far under that. */
+/** An app's star and its corona reach this far under its centre, in the
+ * star's radii, and its badge hangs this far under that. */
 const UNDER = 1.25;
 const BADGE_DROP = 4;
 /** How long the apps take to slow to a stop and to set off again, in
@@ -26,31 +28,61 @@ const opened = signal<string | null>(null);
 /** The app the pointer is over, by slug. */
 const hovered = signal<string | null>(null);
 
-/** The hub: the top bar over the field, as the regions of a 618 window. */
+/** The least the hub is, across, for its top bar's search to be centered at
+ * its full width. */
+const WIDE_BAR = 720;
+
+/** What the top bar's search holds. Nothing reads it yet. */
+const sought = signal("");
+
+/** The hub: the top bar over the field, or over an app's page, as the
+ * regions of a 618 window. The bar names what is under it, after the way
+ * back from a page; its search is in the middle, between two sides that
+ * share the room left. */
 export function Hub() {
+  // The app whose page the hub is at, if it is at one.
+  const page = computed(() => APPS.find((app): app is PagedApp => app.page?.path === route()));
+  // With room, the bar's two sides share what the search leaves, which
+  // centers it; without, they are as wide as their cells and it has the rest.
+  const wide = () => windowSize().width >= WIDE_BAR;
   return (
     <View class="flex-1 gap-2 bg-background pt-[calc(env(safe-area-inset-top)+8px)] pr-[calc(env(safe-area-inset-right)+8px)] pb-[calc(env(safe-area-inset-bottom)+8px)] pl-[calc(env(safe-area-inset-left)+8px)] text-[11px] text-foreground">
       <Head title="The 618App" description="The 618 apps, in orbit around TON 618." />
       <View class="h-10 shrink-0 flex-row border border-border bg-card">
-        <Wordmark class="border-r border-border">The 618App</Wordmark>
-        <View class="min-w-0 flex-1" />
-        <Settings />
-        <BarIcon mark="github" label="GitHub" href={GITHUB} testID="github" class="border-l border-border" />
+        <View class={`h-full flex-row ${wide() ? "flex-1" : "shrink-0"}`}>
+          <If when={page()}>
+            <BarBack label="Back to The 618App" href="/" onOpen={() => go("/")} testID="back" class="border-r border-border" />
+          </If>
+          <Wordmark class="border-r border-border">{page()?.name ?? "The 618App"}</Wordmark>
+        </View>
+        <BarSearch
+          value={sought()}
+          placeholder={page() ? `Search ${page()?.name}` : "Search the 618 apps"}
+          testID="search"
+          fill={!wide()}
+          onChange={(value) => sought.set(value)}
+        />
+        <View class={`h-full flex-row justify-end ${wide() ? "flex-1" : "shrink-0"}`}>
+          <Settings />
+          <BarIcon mark="github" label="GitHub" href={page()?.github ?? GITHUB} testID="github" class="border-l border-border" />
+        </View>
       </View>
       <View class="min-h-0 flex-1 border border-border">
-        <Field />
+        <If when={page()} else={<Field />}>
+          {(app) => <AppPage app={app()} />}
+        </If>
       </View>
     </View>
   );
 }
 
-/** The black hole, with each app a small hole going around it. */
+/** The black hole, with each app a star going around it. */
 function Field() {
   const size = signal<Size>({ width: 0, height: 0 });
   const scene = computed(() => layout(size()));
   // How far around their orbit the apps have gone, in radians.
   const turn = signal(0);
-  const holes = computed(() => orbit(scene(), APPS.length, turn()));
+  const stars = computed(() => orbit(scene(), APPS.length, turn()));
   // The apps go around unless the user asked for less motion, and slow to
   // a stop while a panel is open or the pointer is over one of them.
   effect(() => {
@@ -79,10 +111,10 @@ function Field() {
         flag: Array.from({ length: FLAG_STRIPES }, (_, index) => flag()[index] ?? "#000000"),
         stripes: Math.min(flag().length, FLAG_STRIPES),
         apps: APPS.slice(0, APP_SLOTS).map((app, index) => {
-          const hole = holes()[index];
-          return [hole.x, hole.y, hole.radius, lit(app)];
+          const star = stars()[index];
+          return [star.x, star.y, star.radius, lit(app)];
         }),
-        spots: APPS.slice(0, APP_SLOTS).map((_, index) => [holes()[index].beside, holes()[index].away, 0, 0]),
+        spots: APPS.slice(0, APP_SLOTS).map((_, index) => [stars()[index].beside, stars()[index].away, 0, 0]),
         center: [scene().center.x, scene().center.y],
         unit: scene().unit,
         tilt: scene().tilt,
@@ -96,15 +128,15 @@ function Field() {
       class="flex-1 overflow-hidden bg-background"
     >
       <Each of={APPS} key={(app) => app.slug}>
-        {(app, index) => <Hole app={app()} at={holes()[index()]} />}
+        {(app, index) => <Star app={app()} at={stars()[index()]} />}
       </Each>
     </Shader>
   );
 }
 
-/** An app in orbit: the press target over its hole, its name under it, and
+/** An app in orbit: the press target over its star, its name under it, and
  * the panel that hangs from them. */
-function Hole(props: { app: HubApp; at: AppHole }) {
+function Star(props: { app: HubApp; at: AppStar }) {
   const slug = props.app.slug;
   const open = () => opened() === slug;
   const reach = () => Math.max(TARGET / 2, props.at.radius + DOT);
@@ -156,8 +188,26 @@ function AppPanel(props: { app: HubApp; onClose: () => void }) {
       <PanelTitle title={props.app.name} marks={marks} onClose={props.onClose} />
       <Strip>{props.app.summary}</Strip>
       <View class="h-[37px] shrink-0 flex-row border-t border-border">
-        <If when={props.app.app}>
-          {(href) => <PanelAction main label="Visit app" href={href()} testID={`visit-${props.app.slug}`} />}
+        <If
+          when={props.app.page}
+          else={
+            <If when={props.app.app}>
+              {(href) => <PanelAction main label="Visit app" href={href()} testID={`visit-${props.app.slug}`} />}
+            </If>
+          }
+        >
+          {(page) => (
+            <PanelAction
+              main
+              label="Learn more"
+              href={page().path}
+              open={() => {
+                props.onClose();
+                go(page().path);
+              }}
+              testID={`learn-${props.app.slug}`}
+            />
+          )}
         </If>
         <If when={props.app.github}>
           {(href) => (
@@ -165,7 +215,7 @@ function AppPanel(props: { app: HubApp; onClose: () => void }) {
               label="Visit GitHub"
               href={href()}
               testID={`github-${props.app.slug}`}
-              class={props.app.app ? "border-l border-border" : ""}
+              class={props.app.app || props.app.page ? "border-l border-border" : ""}
             />
           )}
         </If>

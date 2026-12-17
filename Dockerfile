@@ -3,9 +3,9 @@
 # Pure TSX app, so no Rust toolchain or wasm-bindgen is needed.
 
 FROM debian:trixie-slim AS build
-ARG NSH_VERSION=v0.7.2
+ARG NSH_VERSION=v0.10.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl libgtk-4-dev \
+      ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 ENV PATH=/root/.nsh/bin:/root/.local/bin:$PATH
 RUN curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=$NSH_VERSION sh

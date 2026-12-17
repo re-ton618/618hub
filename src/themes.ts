@@ -1,4 +1,4 @@
-// The hub's themes: the 618 apps' own (the same files as 618 Player's
+// The hub's themes: the 618 apps' own (the same files as 618player's
 // `themes/`, shadcn `cssVars` roles), chosen from the top bar's settings.
 // Graphite, `theme.json`'s, is the default. All of them are dark, as the
 // field is drawn.

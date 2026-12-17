@@ -35,14 +35,16 @@ const UNIT_MAX = 52;
 const UNIT_MIN = 4;
 /** The room kept clear inside the field's edges. */
 const INSET = 8;
-/** An app's hole (the radius of its shadow), in units, and the points it
- * is held between. */
-const HOLE = 0.9;
-const HOLE_MIN = 12;
-const HOLE_MAX = 30;
-/** The room around an app's centre: over it for the light bent over its
- * hole, under it for that and its badge, and beside it for its disk or
- * half its badge. */
+/** An app's star (its radius), in units, and the points it is held
+ * between. */
+const STAR = 1;
+const STAR_MIN = 12;
+const STAR_MAX = 32;
+/** How much smaller than that the smallest star is: each app's star has a
+ * size of its own. */
+const STAR_SMALLER = 0.16;
+/** The room around an app's centre: over it for its star's corona, under it
+ * for that and its badge, and beside it for the corona or half its badge. */
 const APP_OVER = 54;
 const APP_UNDER = 68;
 const APP_BESIDE = 52;
@@ -56,9 +58,9 @@ export interface Point {
   y: number;
 }
 
-/** An app's mini black hole: where its centre is seen in the field and the
- * radius of its shadow, in points, and where it is in the disk, in units. */
-export interface AppHole extends Point {
+/** An app's star: where its centre is seen in the field and its radius, in
+ * points, and where it is in the disk, in units. */
+export interface AppStar extends Point {
   radius: number;
   /** How far to the right of the hole it is. */
   beside: number;
@@ -77,8 +79,8 @@ export interface Scene {
   tilt: number;
   /** The radius of the apps' orbit, in units. */
   orbit: number;
-  /** The radius of an app's hole, in points. */
-  hole: number;
+  /** The radius of the largest app's star, in points. */
+  star: number;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
@@ -161,14 +163,14 @@ export function layout(size: Size): Scene {
   const above = Math.max(HALO * unit, over(orbit) * unit + APP_OVER);
   const below = Math.max(UNDER * unit, under(orbit) * unit + APP_UNDER);
   const center = { x: half, y: (size.height - above - below) / 2 + above };
-  return { center, unit, tilt, orbit, hole: clamp(HOLE * unit, HOLE_MIN, HOLE_MAX) };
+  return { center, unit, tilt, orbit, star: clamp(STAR * unit, STAR_MIN, STAR_MAX) };
 }
 
 /** Where `count` apps are once they have gone `turn` radians around
  * `scene`'s orbit, in the apps' order: on the near side where the disk
  * under them is, and on the far side where its light is bent over the
  * hole. */
-export function orbit(scene: Scene, count: number, turn: number): AppHole[] {
+export function orbit(scene: Scene, count: number, turn: number): AppStar[] {
   return Array.from({ length: count }, (_, index) => {
     const angle = radians(NEAREST) + ((index - (count - 1) / 2) / count) * 2 * Math.PI + turn;
     const beside = scene.orbit * Math.cos(angle);
@@ -179,7 +181,7 @@ export function orbit(scene: Scene, count: number, turn: number): AppHole[] {
     return {
       x: scene.center.x + beside * bent * scene.unit,
       y: scene.center.y - over * bent * scene.unit,
-      radius: scene.hole,
+      radius: scene.star * (1 - STAR_SMALLER * ((index * 0.618) % 1)),
       beside,
       away,
     };
