@@ -5,21 +5,28 @@
 // preview in a window of its own that can be moved about and resized. The
 // other tabs are the rest of what there is to say of it: "How it works" is
 // a tour of the app, its window playing the steps of using it in turn;
-// "Download info" and "FAQ" are floating boxes on the sky: one whose row of
-// systems folds open each one's builds under the whole box, and one that
-// folds open each answer.
+// "Comparison", "Download info" and "FAQ" are floating boxes on the sky: a
+// table of the app beside the ones it is used in place of, a box whose row
+// of systems folds open each one's builds under the whole box, and one that
+// folds open each answer. An app has the tabs there is something to show
+// in: no tour, no "How it works".
 
-import { effect, type JSX, PanResponder, type PanResponderInstance, platform, Shader, type Signal, signal, type Size, token, View } from "nsh";
+import { effect, type JSX, PanResponder, type PanResponderInstance, platform, Scroll, Shader, type Signal, signal, type Size, token, View } from "nsh";
 import { Head } from "nsh/web";
-import { type AppPage as Page, type HubApp, type Mark, SYSTEMS, type System } from "./apps";
+import { type AppPage as Page, type Comparison, type HubApp, type Mark, SYSTEMS, type System } from "./apps";
 import { SKY } from "./backdrop";
+import { Git } from "./git/Git";
+import { resetRepository } from "./git/model";
 import { Player, resetWorkspace, type WindowFrame } from "./player/Player";
 import { PLAYER_TOUR } from "./player/tour";
+import { resetInstalls } from "./wow/model";
+import { Wow } from "./wow/Wow";
 import {
   BoxAction,
   BoxActions,
   BoxLine,
   BoxMenu,
+  BoxNote,
   BoxTitle,
   Choice,
   ChoicePanel,
@@ -32,6 +39,7 @@ import {
   PageTabs,
   SHADOW,
   Strip,
+  TableRow,
 } from "./ui";
 
 /** An app with a page. */
@@ -51,30 +59,35 @@ export interface Tour {
  * rebuilt to run in the hub, what puts it back as it started, and its tour. */
 const PREVIEWS: Record<string, { window: (frame: WindowFrame) => JSX.Element; reset: () => void; tour?: Tour }> = {
   player: { window: (frame) => <Player frame={frame} />, reset: resetWorkspace, tour: PLAYER_TOUR },
+  git: { window: (frame) => <Git frame={frame} />, reset: resetRepository },
+  wow: { window: (frame) => <Wow frame={frame} />, reset: resetInstalls },
 };
 
-/** A page's tabs: the page itself, its tour, where to get it and what is
- * asked of it. */
+/** The tabs a page can have: the page itself, its tour, how it stands
+ * against the others, where to get it and what is asked of it. */
 const TABS = [
   { id: "main", label: "Main Page" },
   { id: "how", label: "How it works" },
+  { id: "compare", label: "Comparison" },
   { id: "download", label: "Download info" },
   { id: "faq", label: "FAQ" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
 
-/** What "How it works" says for an app without a tour, and the group with
- * every tab closed. */
-const TO_COME = {
-  how: "How it works is still to be written.",
-  none: "No tabs open. Use + to open one.",
-};
+/** The tabs `app`'s page has: "How it works" for an app with a tour, and
+ * "Comparison" for one that is compared. */
+const tabsOf = (app: PagedApp) =>
+  TABS.filter((tab) => (tab.id !== "how" || PREVIEWS[app.slug]?.tour !== undefined) && (tab.id !== "compare" || app.page.compare !== undefined));
+
+/** What the group says with every tab closed. */
+const NO_TABS = "No tabs open. Use + to open one.";
 
 export function AppPage(props: { app: PagedApp }) {
   // The tabs open, in their order, and the one of them shown: all of them
   // at first, on the page itself.
-  const open = signal<TabId[]>(TABS.map((tab) => tab.id));
+  const tabs = tabsOf(props.app);
+  const open = signal<TabId[]>(tabs.map((tab) => tab.id));
   const shown = signal<TabId | null>("main");
   /** Shows the tab `id`, opening it after the others when it is closed. */
   const show = (id: TabId) => {
@@ -106,7 +119,7 @@ export function AppPage(props: { app: PagedApp }) {
     >
       <Head title={`${props.app.name} · The 618App`} description={props.app.summary} canonical={props.app.page.path} />
       <PageTabs
-        tabs={TABS}
+        tabs={tabs}
         open={open()}
         shown={shown()}
         onShow={(id) => show(id as TabId)}
@@ -130,41 +143,48 @@ export function AppPage(props: { app: PagedApp }) {
 
 // ── Download info and the FAQ ───────────────────────────────────────────
 
-/** What the FAQ asks and answers, in its order. */
-const FAQ: readonly { question: string; answer: string }[] = [
-  {
-    question: "Why'd you make this? I already have another music player that works fine.",
-    answer: "I made it because I wanted it, and I like it.",
-  },
-  {
-    question: "When are you going to add XYZ feature?",
-    answer: "Whenever you tell me.",
-  },
-  {
-    question: "What if I don't like something?",
-    answer: "I don't care. Download the source code and change it yourself. Do whatever you want.",
-  },
-];
-
-/** A tab of an app's page other than the first and its tour: its download
- * info, its FAQ, or what is still to be written, `none` with every tab
- * closed. */
+/** A tab of an app's page other than the first and its tour: its
+ * comparison, its download info or its FAQ; with every tab closed, a line
+ * that says so. */
 function Aside(props: { app: PagedApp; id: TabId | null }) {
+  if (props.id === "compare" && props.app.page.compare) return <Compare name={props.app.name} compare={props.app.page.compare} />;
   if (props.id === "download") return <Downloads app={props.app} />;
-  if (props.id === "faq") return <Faq />;
-  return <Strip class="border-b border-border">{props.id === "how" ? TO_COME.how : TO_COME.none}</Strip>;
+  if (props.id === "faq") return <Faq app={props.app} />;
+  return <Strip class="border-b border-border">{NO_TABS}</Strip>;
 }
 
 /** Floating boxes on the field's sky, in a column down its middle: the
- * tabs that are only something to read. */
-function Floats(props: { testID: string; children: JSX.Element }) {
-  const stage = signal<Size>({ width: 0, height: 0 });
+ * tabs that are only something to read. A column taller than the sky
+ * scrolls over it. A `wide` one has room for a table; `stage` follows the
+ * sky's size for a caller that lays itself out by it. */
+function Floats(props: { testID: string; wide?: boolean; stage?: Signal<Size>; children: JSX.Element }) {
+  const stage = props.stage ?? signal<Size>({ width: 0, height: 0 });
   return (
     <Sky stage={stage} testID={props.testID}>
-      <View class="w-full items-center px-4 pt-9 pb-6">
-        <View class="w-full max-w-[520px] gap-3">{props.children}</View>
-      </View>
+      <Scroll class="size-full" contentClass="w-full items-center px-4 pt-9 pb-6">
+        <View class={`w-full gap-3 ${props.wide ? "max-w-[640px]" : "max-w-[520px]"}`}>{props.children}</View>
+      </Scroll>
     </Sky>
+  );
+}
+
+/** "Comparison": one box, its title over a table: a row for each thing the
+ * app and the others are compared in, a column for each of them, the app's
+ * own first and named in the accent, then a note of when it was so. */
+function Compare(props: { name: string; compare: Comparison }) {
+  const stage = signal<Size>({ width: 0, height: 0 });
+  const narrow = () => stage().width < 640;
+  return (
+    <Floats testID="compare" wide stage={stage}>
+      <Float>
+        <BoxTitle>Feature comparison</BoxTitle>
+        <TableRow head label="" narrow={narrow()} cells={[{ says: props.name, lit: true }, ...props.compare.others.map((name) => ({ says: name }))]} />
+        <Each of={props.compare.rows} key={(row) => row.of}>
+          {(row, index) => <TableRow label={row().of} narrow={narrow()} cells={row().verdicts} testID={`compare-${index()}`} />}
+        </Each>
+        <BoxNote>{props.compare.note}</BoxNote>
+      </Float>
+    </Floats>
   );
 }
 
@@ -216,14 +236,14 @@ function Downloads(props: { app: PagedApp }) {
 
 /** "FAQ": one box, its title over its questions, each of which folds open
  * its answer under it and stays open until it is pressed again. */
-function Faq() {
+function Faq(props: { app: PagedApp }) {
   const open = signal<readonly number[]>([]);
   const toggle = (at: number) => open.set(open().includes(at) ? open().filter((one) => one !== at) : [...open(), at]);
   return (
     <Floats testID="faq">
       <Float>
         <BoxTitle>Frequently asked questions</BoxTitle>
-        <Each of={FAQ}>
+        <Each of={props.app.page.faq}>
           {(each, index) => (
             <Fold
               label={each().question}
@@ -397,6 +417,7 @@ function Stage(props: { app: PagedApp; onTour?: () => void }) {
         title={props.app.name}
         tagline={stage().width < 640 ? (props.app.page.phoneTagline ?? props.app.page.tagline) : props.app.page.tagline}
         narrow={stage().width < 640}
+        fitted
         testID="page-head"
         onLayout={(height) => head.set(height)}
       >

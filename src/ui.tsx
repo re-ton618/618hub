@@ -40,6 +40,12 @@ const GLYPHS = {
   sortDescending: '<path d="m6 9 6 6 6-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
+  // The 618git's own, for its preview.
+  repository: '<path d="M3 5h6l2 3h10v11H3z"/>',
+  branch: '<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  refresh:
+    '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   // The pointer of a walk through an app: its edge, over `pointerBody`.
   pointer: '<path d="M4 2v17l4.5-4.2 2.9 6.4 2.8-1.2-2.9-6.3 6.2-.2z"/>',
   settings:
@@ -424,16 +430,19 @@ function taglineLines(tagline: string): [string, string] {
 /** The head of an app's page: one floating box in the middle of the sky,
  * its title (and what it is, beside it; a phone's in two lines) over the rows the caller gives it,
  * each owning the line above it. A phone's (`narrow`) is closer to the
- * screen's edges. `onLayout` hears how tall the head is, its room around
- * the box included. */
+ * screen's edges. A `fitted` one is only as wide as its title and what it
+ * is need, written out, up to the most a head is; a phone's never is.
+ * `onLayout` hears how tall the head is, its room around the box included. */
 export function HeadBox(props: {
   title: string;
   tagline?: string;
   narrow?: boolean;
+  fitted?: boolean;
   testID?: string;
   children?: JSX.Element;
   onLayout?: (height: number) => void;
 }) {
+  const fitted = () => props.fitted && !props.narrow && props.tagline !== undefined;
   // A phone's: the head's width, which sizes its title, and the room inside
   // its tagline's cell, which sizes the tagline.
   const across = signal(0);
@@ -446,7 +455,7 @@ export function HeadBox(props: {
     >
       <View
         testID={props.testID}
-        class={`w-full border border-border bg-popover ${props.narrow ? "max-w-[600px]" : "max-w-[760px]"}`}
+        class={`border border-border bg-popover ${fitted() ? "min-w-[480px] max-w-full" : "w-full"} ${props.narrow ? "max-w-[600px]" : "max-w-[760px]"}`}
         style={{ boxShadow: SHADOW }}
       >
         <View
@@ -467,7 +476,7 @@ export function HeadBox(props: {
           <If when={props.tagline}>
             {(said) => (
               <View
-                class={`h-12 min-w-0 flex-1 justify-center border-l border-border ${props.narrow ? "items-center px-3" : "px-4"}`}
+                class={`h-12 min-w-0 justify-center border-l border-border ${fitted() ? "shrink" : "flex-1"} ${props.narrow ? "items-center px-3" : "px-4"}`}
                 onLayout={({ bounds }) => room.set(bounds.size.width - 26)}
               >
                 <If
@@ -769,6 +778,66 @@ export function FoldLink(props: { name: string; note: string; href: string; test
     </Link>
   );
 }
+
+/** A row of a floating box's table, with the line above it: what the row is
+ * of in its first, wider cell, then an equal cell for each of `cells`, each
+ * owning the line on its left. A cell says its piece in the text color, a
+ * `weak` one (where its column falls short) faint, a `lit` one in the
+ * accent; one with a `hint` says it while the pointer is over it. The
+ * `head` row names the columns, on the `background`. A phone's (`narrow`)
+ * is set smaller, so a column's name fits its cell. */
+export function TableRow(props: {
+  label: string;
+  cells: readonly { says: string; weak?: boolean; lit?: boolean; hint?: string }[];
+  head?: boolean;
+  narrow?: boolean;
+  testID?: string;
+}) {
+  const text = () => `leading-[1.4] ${props.narrow ? "text-[10px]" : "text-[11px]"}`;
+  return (
+    <View testID={props.testID} class={`min-h-9 w-full shrink-0 flex-row border-t border-border ${props.head ? "bg-background" : ""}`}>
+      <View class={`min-w-0 justify-center py-2 ${props.narrow ? "px-2" : "px-3"}`} style={{ flex: 1.4 }}>
+        <Text class={`${text()} ${props.head ? "text-text-faint" : "text-muted-foreground"}`}>{props.label}</Text>
+      </View>
+      <Each of={props.cells}>
+        {(cell) => (
+          <View
+            tooltip={cell().hint ? <Hint>{cell().hint ?? ""}</Hint> : undefined}
+            class={`min-w-0 flex-1 items-center justify-center border-l border-border py-2 ${props.narrow ? "px-1" : "px-2"}`}
+          >
+            <Text
+              class={`text-center ${text()} ${props.head ? "font-semibold" : ""} ${
+                cell().lit ? "text-primary" : cell().weak ? "text-text-faint" : "text-foreground"
+              }`}
+            >
+              {cell().says}
+            </Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** A tooltip's box: what it says in small text on a panel. */
+function Hint(props: { children: string }) {
+  return (
+    <View class="max-w-[420px] border border-border bg-popover px-1.5 py-1">
+      <Text class="text-[10px] text-foreground">{props.children}</Text>
+    </View>
+  );
+}
+
+/** What a floating box says under what it holds, as its last part: a note,
+ * faint and centered, with the line above it. */
+export function BoxNote(props: { children: string }) {
+  return (
+    <View class="w-full shrink-0 border-t border-border bg-background px-3 py-2.5">
+      <Text class="text-center text-[10px] leading-[1.5] text-text-faint">{props.children}</Text>
+    </View>
+  );
+}
+
 
 /** What an open fold says, under its label, muted. */
 export function FoldText(props: { children: string }) {

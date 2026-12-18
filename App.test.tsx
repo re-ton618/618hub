@@ -242,3 +242,206 @@ test("the page's main download is for the visitor's system, named by its mark", 
   }
 });
 
+test("618git's page has no tour: its tabs compare it, say where to get it and answer for it", async () => {
+  const app = await open("./App.tsx", { width: 1100, height: 720, platform: "web" });
+  await app.press("618git");
+  await app.press("Learn more");
+  await app.waitFor("Download now");
+  expect(app.texts()).toContain("View on GitHub");
+  expect(app.texts()).not.toContain("How it works");
+  expect(app.texts()).not.toContain("View how it works");
+
+  await app.press("Comparison");
+  await app.waitFor("Feature comparison");
+  expect(app.texts()).not.toContain("Download now");
+  for (const said of ["GitHub Desktop", "GitKraken", "Commit graph", "Rust, native", "Electron"]) expect(app.texts()).toContain(said);
+
+  await app.press("Download info");
+  await app.waitFor("Download options");
+  expect(app.texts()).not.toContain("Android");
+  await app.press("Linux");
+  await app.waitFor("Debian, Ubuntu");
+
+  await app.press("FAQ");
+  await app.press("Why'd you make this? I already have another Git client that works fine.");
+  await app.waitFor("Mine didn't. GitHub Desktop sucks, so I made the one I wanted, and I like it.");
+
+  // The + menu offers the tabs the page has.
+  await app.press("Add tab");
+  expect(app.texts()).not.toContain("How it works");
+});
+
+test("the Git's preview stages a change, commits it, shows it in the history and pushes it", async () => {
+  const app = await open("./App.tsx", { width: 1440, height: 1000, platform: "web" });
+  await app.press("618git");
+  await app.press("Learn more");
+  await app.waitFor("3 changed files");
+  expect(app.texts()).toContain("Fetch origin");
+  // The first file's diff shows.
+  expect(app.texts()).toContain("+const LANE: f32 = 14.0;".slice(1).replace(/ /g, "\u00a0"));
+
+  await app.press("label:Stage themes/ton-618.json");
+  await app.waitFor("3 changed files, 1 staged");
+  await app.waitFor("Commit 1 file to main");
+  await app.type("id:git-summary", "feat(theme): add TON 618");
+  await app.press("id:git-commit");
+  await app.waitFor("2 changed files");
+  expect(app.texts()).toContain("Push origin");
+
+  await app.press("id:git-tab-history");
+  await app.waitFor("text:chore(release): 0.2.1");
+  expect(app.texts()).toContain("Select a commit to see what it changed.");
+  await app.press("label:Commit feat(theme): add TON 618");
+  await app.waitFor("COMMIT");
+  expect(app.texts()).toContain("themes/ton-618.json");
+
+  await app.press("id:git-sync");
+  await app.waitFor("Pushed.");
+  expect(app.texts()).toContain("Fetch origin");
+
+  await app.press("Reset preview");
+  await app.waitFor("3 changed files");
+  expect(app.texts()).not.toContain("feat(theme): add TON 618");
+});
+
+test("the Git's preview switches branches and makes a new one, which is published", async () => {
+  const app = await open("./App.tsx", { width: 1440, height: 1000, platform: "web" });
+  await app.press("618git");
+  await app.press("Learn more");
+  await app.waitFor("3 changed files");
+
+  await app.press("id:git-branch");
+  await app.press("id:git-branch-ci/releases");
+  // The form says the commit the next goes on: the branch's last.
+  await app.waitFor("text:ci: say what the Linux build's ALSA headers are for");
+  await app.press("id:git-tab-history");
+  // The branch's own history: what was merged from it, and nothing since.
+  await app.waitFor("text:ci: build and publish Windows and Linux releases");
+  expect(app.texts()).not.toContain("chore(release): 0.2.1");
+
+  await app.press("id:git-branch");
+  await app.type("id:git-branch-name", "theme/ton-618");
+  await app.press("id:git-branch-create");
+  await app.waitFor("Publish branch");
+  await app.press("id:git-sync");
+  await app.waitFor("Published theme/ton-618 to origin.");
+  expect(app.texts()).toContain("Fetch origin");
+});
+
+test("the Git's preview opens its other repositories, each as it was left", async () => {
+  const app = await open("./App.tsx", { width: 1440, height: 1000, platform: "web" });
+  await app.press("618git");
+  await app.press("Learn more");
+  await app.waitFor("3 changed files");
+  await app.press("label:Stage README.md");
+  await app.waitFor("3 changed files, 1 staged");
+
+  // The hub's: its last commit is still to push, and one of its commits
+  // only moved a file.
+  await app.press("id:git-repository");
+  await app.press("id:git-open-618hub");
+  await app.waitFor("6 changed files");
+  expect(app.texts()).toContain("Push origin");
+  await app.press("id:git-tab-history");
+  await app.press("label:Commit fix: dumbass spelling mistake");
+  await app.waitFor("Dcokerfile → Dockerfile");
+  expect(app.texts()).toContain("No lines changed.");
+
+  // The player's is on a branch its remote has none of.
+  await app.press("id:git-repository");
+  await app.press("id:git-open-618player");
+  await app.waitFor("Publish branch");
+  expect(app.texts()).not.toContain("fix: dumbass spelling mistake");
+
+  await app.press("id:git-repository");
+  await app.press("id:git-open-618git");
+  await app.press("id:git-tab-changes");
+  await app.waitFor("3 changed files, 1 staged");
+});
+
+test("618wow's page has no tour: its tabs compare it, say where to get it and answer for it", async () => {
+  const app = await open("./App.tsx", { width: 1100, height: 720, platform: "web" });
+  await app.press("618wow");
+  await app.press("Learn more");
+  await app.waitFor("The fastest and cutest WoW addon manager, because the CurseForge app sucks.");
+  expect(app.texts()).toContain("Download now");
+  expect(app.texts()).toContain("View on GitHub");
+  expect(app.texts()).not.toContain("How it works");
+  expect(app.texts()).not.toContain("View how it works");
+
+  await app.press("Comparison");
+  await app.waitFor("Feature comparison");
+  for (const said of ["CurseForge", "WowUp", "Open source", "RAM in use", "Rust, native", "Electron"]) expect(app.texts()).toContain(said);
+
+  await app.press("Download info");
+  await app.waitFor("Download options");
+  expect(app.texts()).not.toContain("Linux");
+  expect(app.texts()).not.toContain("Android");
+  await app.press("Windows");
+  await app.waitFor("Windows portable");
+
+  await app.press("FAQ");
+  await app.press("Why'd you make this? I already have another addon manager that works fine.");
+  await app.waitFor("Mine didn't. The CurseForge app sucks, so I made the one I wanted, and I like it.");
+});
+
+test("the 618wow's preview updates an addon, then every other, and says so", async () => {
+  const app = await open("./App.tsx", { width: 1440, height: 1000, platform: "web" });
+  await app.press("618wow");
+  await app.press("Learn more");
+  // The first addon with an update is selected, and its changelog shows.
+  await app.waitFor("Update to v16.05");
+  // An addon made for another flavor's client is tagged.
+  expect(app.texts()).toContain("NO TOC");
+
+  // An addon from a site with betas follows the default channel, or its own.
+  await app.press("label:BigWigs");
+  await app.waitFor("Default (Stable)");
+  await app.press("id:wow-channel");
+  await app.press("id:wow-channel-beta");
+  await app.waitFor("Beta");
+
+  await app.press("label:Update BigWigs");
+  await app.waitFor("Updated 1 addon.");
+  await app.press("id:wow-tab-updates");
+  // Its row has gone from the Updates tab; its detail shows what it is now.
+  expect(app.texts()).not.toContain("v412.3");
+  expect(app.texts()).toContain("v413.0");
+  await app.press("id:wow-update-all");
+  await app.waitFor("Updated 6 addons.");
+  await app.waitFor("No updates.");
+
+  await app.press("Reset preview");
+  await app.waitFor("Update to v16.05");
+});
+
+test("the 618wow's preview opens its other installs, each as it was left, and removes an addon", async () => {
+  const app = await open("./App.tsx", { width: 1440, height: 1000, platform: "web" });
+  await app.press("618wow");
+  await app.press("Learn more");
+  await app.waitFor("Update to v16.05");
+  await app.press("id:wow-update");
+  await app.waitFor("Updated 1 addon.");
+
+  await app.press("id:wow-install");
+  await app.press("id:wow-open-retail");
+  await app.waitFor("Mythic Dungeon Tools");
+  expect(app.texts()).not.toContain("ElvUI");
+  expect(app.texts()).not.toContain("NO TOC");
+
+  // Forever as it was left: ElvUI updated, and still selected.
+  await app.press("id:wow-install");
+  await app.press("id:wow-open-forever");
+  await app.waitFor("ElvUI");
+  expect(app.texts()).not.toContain("Update to v16.05");
+
+  await app.type("id:wow-search", "omni");
+  await app.press("label:OmniCC");
+  await app.press("id:wow-remove");
+  await app.press("id:wow-remove-confirm");
+  await app.waitFor("Removed OmniCC.");
+  await app.waitFor("Nothing matches.");
+});
+
+
+

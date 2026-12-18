@@ -68,8 +68,9 @@ export function Hub() {
         </View>
       </View>
       <View class="min-h-0 flex-1 border border-border">
+        {/* A page of its own for each app: another app's starts afresh. */}
         <If when={page()} else={<Field />}>
-          {(app) => <AppPage app={app()} />}
+          {(app) => <Each of={[app().slug]}>{() => <AppPage app={app()} />}</Each>}
         </If>
       </View>
     </View>
