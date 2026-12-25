@@ -3,7 +3,7 @@
 # Pure TSX app, so no Rust toolchain or wasm-bindgen is needed.
 
 FROM debian:trixie-slim AS build
-ARG NSH_VERSION=v0.10.0
+ARG NSH_VERSION=v0.11.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
